@@ -1,0 +1,19 @@
+
+结合 WebGL (Three.js) 的 3D 表现力、MediaPipe 的计算机视觉能力以及 Cyberpunk 的 UI 美学，
+打造一个沉浸式的单页应用。
+
+核心架构思路
+    图层叠加 (Layering)：
+        底层：Webcam 视频流（通过 CSS 滤镜处理成暗色/高对比度）。
+        中间层 (Canvas 1)：MediaPipe 骨骼绘制层 (2D)。
+        中间层 (Canvas 2)：React Three Fiber 场景 (3D 全息地球)。
+        顶层：React UI HUD 界面（数据面板、扫描线、交互反馈）。
+    性能核心：
+        使用 useRef 存储手势坐标，绕过 React 的 Render Cycle，直接在 useFrame 和 requestAnimationFrame 中进行 3D 变换和 DOM 操作，确保 60FPS 流畅度。
+    交互逻辑：
+        左手 (God Mode)：映射手掌位置到地球旋转，映射手指开合到地球缩放。
+        右手 (Operator Mode)：捏合手势触发 "Drag & Drop" 逻辑。
+
+过程：
+    1. 环境搭建与依赖安装。初始化 Vite 项目，然后安装 React Three Fiber、MediaPipe 和 Tailwind CSS。
+    2.

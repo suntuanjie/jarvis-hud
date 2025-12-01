@@ -11,8 +11,9 @@ import {
 
 // 模拟文件列表
 const DEMO_FILES = [
-  { id: 'refraction', name: '光的折射演示', path: '/demos/refraction.html' },
-  { id: 'DNA', name: 'DNA结构演示', path: '/demos/DNA.html' },
+  { id: 'refraction', name: '光的折射演示', path: '/demos/refraction/index.html' },
+  { id: 'DNA', name: 'DNA结构演示', path: '/demos/DNA/index.html' },
+  { id: 'fraction', name: '分子演示', path: '/demos/fraction/index.html' },
   { id: '3D-Chart', name: '3D-Chart演示', path: '/demos/chart/index.html' }
 ];
 

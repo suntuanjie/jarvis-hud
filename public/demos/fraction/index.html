@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分数披萨演示 - 丞丞的数学课</title>
+    <style>
+        :root {
+            --bg-color: #f4f7f6;
+            --pizza-crust: #d35400;
+            --pizza-cheese: #f1c40f;
+            --pizza-highlight: #e74c3c;
+            --text-color: #2c3e50;
+            --control-bg: #fff;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 30px;
+        }
+
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 40px;
+            justify-content: center;
+            align-items: flex-start;
+            max-width: 1000px;
+            width: 100%;
+        }
+
+        /* 披萨展示区域 */
+        .visualization-area {
+            flex: 1;
+            min-width: 300px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            padding: 20px;
+        }
+
+        #pizza-svg {
+            width: 300px;
+            height: 300px;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.1));
+            transition: all 0.3s ease;
+        }
+
+        .slice {
+            stroke: #fff;
+            stroke-width: 2;
+            shape-rendering: geometricPrecision;
+            cursor: pointer;
+            transition: fill 0.3s ease, transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), stroke-width 0.3s ease;
+            transform-origin: center;
+        }
+
+        .slice:hover {
+            opacity: 0.9;
+        }
+
+        /* 控制与显示区域 */
+        .controls-area {
+            flex: 1;
+            min-width: 300px;
+            background: var(--control-bg);
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            display: flex;
+            flex-direction: column;
+            gap: 25px;
+            position: relative;
+        }
+
+        /* 丞丞与放大镜 */
+        .character-container {
+            position: absolute;
+            right: -60px;
+            top: 30px;
+            width: 120px;
+            height: 120px;
+            pointer-events: none;
+            z-index: 10;
+            transition: top 0.3s ease;
+        }
+
+        /* 简单的 CSS 绘制人物 */
+        .chen-chen {
+            width: 60px;
+            height: 60px;
+            background: #ffcc99;
+            border-radius: 50%;
+            position: absolute;
+            bottom: 0;
+            left: 20px;
+            box-shadow: inset -5px -5px 0 rgba(0,0,0,0.1);
+        }
+        .chen-chen::before { /* 眼睛 */
+            content: '';
+            position: absolute;
+            top: 25px;
+            left: 15px;
+            width: 8px;
+            height: 8px;
+            background: #333;
+            border-radius: 50%;
+            box-shadow: 22px 0 0 #333;
+        }
+        .chen-chen::after { /* 嘴巴 */
+            content: '';
+            position: absolute;
+            bottom: 15px;
+            left: 22px;
+            width: 16px;
+            height: 8px;
+            border-bottom: 3px solid #333;
+            border-radius: 50%;
+        }
+        .hat {
+            position: absolute;
+            bottom: 50px;
+            left: 15px;
+            width: 70px;
+            height: 30px;
+            background: #ff6b6b;
+            border-radius: 30px 30px 0 0;
+        }
+
+        /* 放大镜 */
+        .magnifier {
+            position: absolute;
+            top: 20px;
+            left: -30px;
+            width: 60px;
+            height: 60px;
+            border: 6px solid #555;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.3);
+            backdrop-filter: blur(0px); /* 这里可以做放大效果，但CSS较难实现真实放大，用视觉隐喻代替 */
+            box-shadow: 0 0 10px rgba(255,255,255,0.8);
+            transform-origin: 120% 120%;
+            animation: float 3s ease-in-out infinite;
+        }
+        .magnifier::after { /* 手柄 */
+            content: '';
+            position: absolute;
+            bottom: -25px;
+            right: -25px;
+            width: 40px;
+            height: 8px;
+            background: #8b4513;
+            transform: rotate(45deg);
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0) rotate(0deg); }
+            50% { transform: translateY(-5px) rotate(5deg); }
+        }
+
+        /* 分数显示 */
+        .fraction-display {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 4rem;
+            font-weight: bold;
+            color: #2c3e50;
+            margin: 20px 0;
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        .fraction {
+            display: inline-block;
+            text-align: center;
+            margin: 0 10px;
+        }
+
+        .numerator {
+            border-bottom: 4px solid #333;
+            padding: 0 10px;
+            color: var(--pizza-highlight);
+            transition: transform 0.2s;
+        }
+
+        .denominator {
+            padding: 0 10px;
+            color: #e67e22;
+        }
+
+        .equals {
+            margin: 0 20px;
+            color: #95a5a6;
+        }
+
+        .decimal {
+            color: #7f8c8d;
+        }
+
+        /* 滑块控件 */
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: flex;
+            justify-content: space-between;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 1.1rem;
+        }
+
+        input[type=range] {
+            width: 100%;
+            height: 10px;
+            border-radius: 5px;
+            background: #ddd;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #2c3e50;
+            cursor: pointer;
+            transition: background .15s ease-in-out;
+        }
+
+        input[type=range]::-webkit-slider-thumb:hover {
+            background: #34495e;
+        }
+
+        /* 高亮颜色 */
+        #numerator-range::-webkit-slider-thumb {
+            background: var(--pizza-highlight);
+        }
+        #denominator-range::-webkit-slider-thumb {
+            background: #e67e22;
+        }
+
+        .explanation {
+            background: #f0f8ff;
+            padding: 15px;
+            border-radius: 10px;
+            border-left: 5px solid #3498db;
+            margin-top: 20px;
+            font-size: 0.95rem;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🍕 分子和分母的秘密</h1>
+
+    <div class="container">
+        <!-- 视觉区域 -->
+        <div class="visualization-area">
+            <svg id="pizza-svg" viewBox="-110 -110 220 220">
+                <!-- 披萨底盘/外壳 -->
+                <circle cx="0" cy="0" r="105" fill="#e6a15c" />
+                <!-- 扇形将通过 JS 动态生成 -->
+                <g id="slices-group"></g>
+            </svg>
+        </div>
+
+        <!-- 交互与数据区域 -->
+        <div class="controls-area">
+            <!-- 丞丞角色，绝对定位 -->
+            <div class="character-container">
+                <div class="hat"></div>
+                <div class="chen-chen"></div>
+                <div class="magnifier"></div>
+            </div>
+
+            <!-- 分数显示 -->
+            <div class="fraction-display">
+                <div class="fraction">
+                    <div class="numerator" id="display-numerator">1</div>
+                    <div class="denominator" id="display-denominator">4</div>
+                </div>
+                <div class="equals">=</div>
+                <div class="decimal" id="display-decimal">0.25</div>
+            </div>
+
+            <!-- 控制器 -->
+            <div class="control-group">
+                <label for="denominator-range">
+                    <span>总份数 (分母)</span>
+                    <span id="val-denominator">4</span>
+                </label>
+                <input type="range" id="denominator-range" min="1" max="12" value="4">
+            </div>
+
+            <div class="control-group">
+                <label for="numerator-range">
+                    <span>选中份数 (分子)</span>
+                    <span id="val-numerator">1</span>
+                </label>
+                <input type="range" id="numerator-range" min="0" max="4" value="1">
+            </div>
+
+            <div class="explanation">
+                <p><strong>分母 (下方数字)</strong>：代表披萨一共被切成了多少份。</p>
+                <p><strong>分子 (上方数字)</strong>：代表丞丞想要拿走多少份。</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 获取 DOM 元素
+        const denominatorInput = document.getElementById('denominator-range');
+        const numeratorInput = document.getElementById('numerator-range');
+        const slicesGroup = document.getElementById('slices-group');
+        
+        const displayNumerator = document.getElementById('display-numerator');
+        const displayDenominator = document.getElementById('display-denominator');
+        const displayDecimal = document.getElementById('display-decimal');
+        
+        const valNumerator = document.getElementById('val-numerator');
+        const valDenominator = document.getElementById('val-denominator');
+
+        const numeratorDisplayElement = document.querySelector('.numerator');
+
+        // 配置
+        const RADIUS = 100;
+        const CENTER = { x: 0, y: 0 };
+
+        // 初始化
+        function init() {
+            updateVisualization();
+            
+            denominatorInput.addEventListener('input', handleDenominatorChange);
+            numeratorInput.addEventListener('input', handleNumeratorChange);
+        }
+
+        function handleDenominatorChange(e) {
+            const den = parseInt(e.target.value);
+            const num = parseInt(numeratorInput.value);
+
+            // 更新文本显示
+            valDenominator.textContent = den;
+            
+            // 确保分子不能超过分母
+            if (num > den) {
+                numeratorInput.value = den;
+                valNumerator.textContent = den;
+            }
+            // 更新分子的最大值
+            numeratorInput.max = den;
+
+            updateVisualization();
+        }
+
+        function handleNumeratorChange(e) {
+            valNumerator.textContent = e.target.value;
+            updateVisualization();
+            
+            // 简单的放大动画效果
+            numeratorDisplayElement.style.transform = 'scale(1.4)';
+            setTimeout(() => {
+                numeratorDisplayElement.style.transform = 'scale(1)';
+            }, 200);
+        }
+
+        // 生成 SVG 扇形路径
+        function getSlicePath(startAngle, endAngle, radius) {
+            const x1 = CENTER.x + radius * Math.cos(startAngle);
+            const y1 = CENTER.y + radius * Math.sin(startAngle);
+            const x2 = CENTER.x + radius * Math.cos(endAngle);
+            const y2 = CENTER.y + radius * Math.sin(endAngle);
+
+            // 决定是否是大角度弧（大于180度）
+            const largeArcFlag = endAngle - startAngle <= Math.PI ? "0" : "1";
+
+            // 构建 d 属性
+            return `M ${CENTER.x} ${CENTER.y} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${x2} ${y2} Z`;
+        }
+
+        function updateVisualization() {
+            const denominator = parseInt(denominatorInput.value);
+            const numerator = parseInt(numeratorInput.value);
+
+            // 1. 更新数字显示
+            displayNumerator.textContent = numerator;
+            displayDenominator.textContent = denominator;
+            
+            // 计算小数，保留3位小数
+            let decimalVal = denominator === 0 ? 0 : (numerator / denominator);
+            displayDecimal.textContent = parseFloat(decimalVal.toFixed(3)); // 去除末尾无用的0
+
+            // 2. 绘制披萨
+            slicesGroup.innerHTML = ''; // 清空现有扇形
+            
+            if (denominator === 1) {
+                // 特殊情况：整圆
+                const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                circle.setAttribute("cx", 0);
+                circle.setAttribute("cy", 0);
+                circle.setAttribute("r", RADIUS);
+                circle.setAttribute("class", "slice");
+                circle.setAttribute("fill", numerator >= 1 ? "var(--pizza-highlight)" : "var(--pizza-cheese)");
+                slicesGroup.appendChild(circle);
+                return;
+            }
+
+            const anglePerSlice = (2 * Math.PI) / denominator;
+            // 从 -90度 (12点钟方向) 开始
+            let currentAngle = -Math.PI / 2; 
+
+            // 根据份数动态调整视觉参数，避免份数多时“不圆”或过于拥挤
+            const explodeDistance = denominator > 8 ? 8 : 12;
+            const strokeWidth = denominator > 10 ? 1 : 2;
+
+            for (let i = 0; i < denominator; i++) {
+                const endAngle = currentAngle + anglePerSlice;
+                
+                const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                path.setAttribute("d", getSlicePath(currentAngle, endAngle, RADIUS));
+                path.setAttribute("class", "slice");
+                path.setAttribute("stroke-width", strokeWidth);
+                
+                // 判断是否被选中（分子）
+                const isSelected = i < numerator;
+                
+                if (isSelected) {
+                    path.setAttribute("fill", "var(--pizza-highlight)"); // 红色/高亮色
+                    
+                    // 计算分离动画的位移向量
+                    const midAngle = currentAngle + anglePerSlice / 2;
+                    // const explodeDistance = 15; // 这里的旧值已被上面的动态值取代
+                    const dx = Math.cos(midAngle) * explodeDistance;
+                    const dy = Math.sin(midAngle) * explodeDistance;
+                    
+                    path.setAttribute("transform", `translate(${dx}, ${dy})`);
+                } else {
+                    path.setAttribute("fill", "var(--pizza-cheese)"); // 黄色/芝士色
+                }
+
+                // 添加点击交互：点击扇形也可以改变分子
+                path.addEventListener('click', () => {
+                    // 简单的逻辑：点击如果未选中则选中，已选中则取消（这里简化为设置分子为当前索引+1）
+                    // 为了体验更好，我们让点击直接设置分子数量
+                    numeratorInput.value = i + 1;
+                    valNumerator.textContent = i + 1;
+                    handleNumeratorChange({target: numeratorInput});
+                });
+
+                slicesGroup.appendChild(path);
+                currentAngle += anglePerSlice;
+            }
+        }
+
+        // 启动
+        init();
+
+    </script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Settings as SettingsIcon, Palette, Bell, Lock, Globe } from 'lucide-react';
+import {Palette, Bell, Lock, Globe } from 'lucide-react';
 
 const Settings: React.FC = () => {
   const [notifications, setNotifications] = useState(true);
