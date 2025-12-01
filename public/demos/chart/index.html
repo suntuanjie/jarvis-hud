@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D AI Benchmark Visualization</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Import map for Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="container"></div>
+
+    <!-- Sidebar -->
+    <div id="sidebar" class="glass-panel">
+        <div class="sidebar-header">
+            <h2>可视化控制台</h2>
+            <button id="toggleSidebar" class="icon-btn">☰</button>
+        </div>
+        
+        <div id="sidebar-content" class="sidebar-content">
+            <div class="control-group">
+                <h3>图表类型</h3>
+                <div class="btn-group">
+                    <button class="mode-btn active" data-mode="bar">柱状图</button>
+                    <button class="mode-btn" data-mode="bubble">气泡图</button>
+                </div>
+            </div>
+
+            <div class="control-group">
+                <h3>Benchmark (Brench)</h3>
+                <div id="benchmark-list" class="scrollable-list">
+                    <!-- Will be populated by JS -->
+                </div>
+            </div>
+
+            <div class="control-group">
+                <h3>模型颜色配置</h3>
+                <div id="color-controls">
+                    <!-- Will be populated by JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tooltip -->
+    <div id="tooltip" class="glass-panel hidden"></div>
+
+    <script type="module" src="script.js"></script>
+</body>
+</html>
+

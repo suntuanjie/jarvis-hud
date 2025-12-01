@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive DNA Assembly</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #f0f0f0; /* Lab bench color */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #333;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        #ui-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            width: 280px;
+            backdrop-filter: blur(5px);
+        }
+        .control-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9em;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+        input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+        }
+        button {
+            width: 100%;
+            padding: 10px;
+            border: none;
+            border-radius: 4px;
+            background-color: #2c3e50;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            margin-bottom: 10px;
+        }
+        button:hover {
+            background-color: #34495e;
+        }
+        button.secondary {
+            background-color: #7f8c8d;
+        }
+        button.secondary:hover {
+            background-color: #95a5a6;
+        }
+        .legend {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+            font-size: 0.8em;
+            justify-content: center;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .color-box {
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui-container">
+        <div class="control-group">
+            <label>Length: <span id="length-val">30</span> bp</label>
+            <input type="range" id="length-slider" min="6" max="60" value="30" step="1">
+        </div>
+        <div class="control-group">
+            <label>Twist: <span id="twist-val">36</span>°</label>
+            <input type="range" id="twist-slider" min="30" max="36" value="36" step="0.1">
+        </div>
+        <div class="control-group">
+            <label>Spin Speed: <span id="speed-val">1.0</span>x</label>
+            <input type="range" id="speed-slider" min="0" max="5" value="1" step="0.1">
+        </div>
+        <button id="mutate-btn">Mutate</button>
+        <button id="reset-btn" class="secondary">Reset View</button>
+        
+        <div class="legend">
+            <div class="legend-item"><div class="color-box" style="background:#FF6B6B"></div>A</div>
+            <div class="legend-item"><div class="color-box" style="background:#4ECDC4"></div>T</div>
+            <div class="legend-item"><div class="color-box" style="background:#45B7D1"></div>C</div>
+            <div class="legend-item"><div class="color-box" style="background:#FFE66D"></div>G</div>
+        </div>
+        <div style="margin-top:15px; font-size:0.8em; color:#666; text-align:center;">
+            Drag to Orbit • Scroll to Zoom
+        </div>
+    </div>
+    <div id="canvas-container"></div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- Configuration ---
+        const CONFIG = {
+            radius: 2,
+            rise: 0.6, // vertical distance per base pair
+            baseRadius: 0.3,
+            backboneRadius: 0.25,
+            colors: {
+                A: new THREE.Color(0xFF6B6B), // Red-ish
+                T: new THREE.Color(0x4ECDC4), // Teal-ish
+                C: new THREE.Color(0x45B7D1), // Blue-ish
+                G: new THREE.Color(0xFFE66D), // Yellow-ish
+                backbone: new THREE.Color(0xE0E0E0),
+                bond: new THREE.Color(0xAAAAAA)
+            }
+        };
+
+        // --- State ---
+        const state = {
+            length: 30,
+            twist: 36 * (Math.PI / 180), // radians
+            bases: [], // Array of {type1, type2}
+            autoSpinSpeed: 0.002,
+            isDragging: false
+        };
+
+        // --- Scene Setup ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf0f0f0);
+        // Fog to blend with background for depth
+        scene.fog = new THREE.Fog(0xf0f0f0, 20, 100);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        
+        // Initial Camera Position
+        const resetCamera = () => {
+            camera.position.set(0, 0, 40);
+            camera.lookAt(0, 0, 0);
+            cameraRotation.theta = 0;
+            cameraRotation.phi = Math.PI / 2;
+            cameraRotation.radius = 40;
+        };
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Clamp DPR
+        container.appendChild(renderer.domElement);
+
+        // --- Lighting ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10);
+        scene.add(dirLight);
+
+        const backLight = new THREE.DirectionalLight(0xffffff, 0.3);
+        backLight.position.set(-10, -10, -5);
+        scene.add(backLight);
+
+        // --- Environment / Lab Bench ---
+        // Graph paper floor
+        const gridHelper = new THREE.GridHelper(100, 100, 0xcccccc, 0xe5e5e5);
+        gridHelper.position.y = -15;
+        scene.add(gridHelper);
+
+        // --- Objects Group ---
+        const dnaGroup = new THREE.Group();
+        scene.add(dnaGroup);
+
+        // Reusable Geometries & Materials
+        const baseGeometry = new THREE.CylinderGeometry(CONFIG.baseRadius, CONFIG.baseRadius, CONFIG.radius, 16);
+        baseGeometry.rotateZ(Math.PI / 2); // Align with X axis initially
+        baseGeometry.translate(CONFIG.radius / 2, 0, 0); // Pivot at one end
+
+        // InstancedMesh for bases (A, T, C, G)
+        // We allocate max size (60 pairs * 2 bases = 120 instances)
+        const maxPairs = 60;
+        const baseMesh = new THREE.InstancedMesh(baseGeometry, new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.1 }), maxPairs * 2);
+        dnaGroup.add(baseMesh);
+
+        // Hydrogen bonds (Lines)
+        const bondGeometry = new THREE.BufferGeometry();
+        const bondMaterial = new THREE.LineDashedMaterial({ 
+            color: CONFIG.colors.bond, 
+            dashSize: 0.2, 
+            gapSize: 0.1, 
+            opacity: 0.5, 
+            transparent: true 
+        });
+        const bondLines = new THREE.LineSegments(bondGeometry, bondMaterial);
+        dnaGroup.add(bondLines);
+
+        // Backbones (TubeGeometries)
+        let backboneMesh1, backboneMesh2;
+        const backboneMaterial = new THREE.MeshPhongMaterial({ color: CONFIG.colors.backbone, shininess: 30 });
+
+        // --- Logic ---
+
+        function getRandomBasePair() {
+            const pairs = [['A', 'T'], ['T', 'A'], ['C', 'G'], ['G', 'C']];
+            return pairs[Math.floor(Math.random() * pairs.length)];
+        }
+
+        function initDNA() {
+            state.bases = [];
+            for (let i = 0; i < maxPairs; i++) {
+                state.bases.push(getRandomBasePair());
+            }
+        }
+
+        function updateGeometry() {
+            const count = state.length;
+            const twist = state.twist;
+            const totalHeight = (count - 1) * CONFIG.rise;
+            const startY = -totalHeight / 2;
+
+            // 1. Update InstancedMesh for Bases
+            baseMesh.count = count * 2; // 2 bases per pair
+            const dummy = new THREE.Object3D();
+            const color = new THREE.Color();
+
+            // Arrays for backbone points
+            const points1 = [];
+            const points2 = [];
+            
+            // Arrays for bond lines
+            const bondPositions = [];
+
+            for (let i = 0; i < count; i++) {
+                const angle = i * twist;
+                const y = startY + i * CONFIG.rise;
+
+                // Strand 1 Base
+                dummy.position.set(0, y, 0);
+                dummy.rotation.set(0, angle, 0);
+                dummy.updateMatrix();
+                baseMesh.setMatrixAt(i * 2, dummy.matrix);
+                baseMesh.setColorAt(i * 2, CONFIG.colors[state.bases[i][0]]);
+
+                // Strand 2 Base
+                dummy.rotation.set(0, angle + Math.PI, 0); // 180 deg opposite
+                dummy.updateMatrix();
+                baseMesh.setMatrixAt(i * 2 + 1, dummy.matrix);
+                baseMesh.setColorAt(i * 2 + 1, CONFIG.colors[state.bases[i][1]]);
+
+                // Calculate backbone positions
+                const x1 = Math.cos(angle) * CONFIG.radius;
+                const z1 = Math.sin(angle) * CONFIG.radius;
+                points1.push(new THREE.Vector3(x1, y, z1));
+
+                const x2 = Math.cos(angle + Math.PI) * CONFIG.radius;
+                const z2 = Math.sin(angle + Math.PI) * CONFIG.radius;
+                points2.push(new THREE.Vector3(x2, y, z2));
+
+                // Bonds (connect tips of bases, which are near center but not touching)
+                // Bases are length 2 (CONFIG.radius), translated by 1. They span from 0 to 2.
+                // Actually, let's refine base geometry.
+                // If DNA radius is 2. Backbone is at radius 2. Base should go from radius ~0.5 to 2.
+                // Current geometry: translate(radius/2, 0, 0) means center is at radius/2. Length is radius. 
+                // So it goes from 0 to radius. That meets in the middle. Good.
+                // Bonds should be small lines in the very center? Or connecting the two bases?
+                // Let's draw a line between (0.2, y, 0) rotated and (-0.2, y, 0) rotated to simulate H-bonds in the gap.
+                
+                const bondGap = 0.4;
+                const bx1 = Math.cos(angle) * bondGap;
+                const bz1 = Math.sin(angle) * bondGap;
+                const bx2 = Math.cos(angle + Math.PI) * bondGap;
+                const bz2 = Math.sin(angle + Math.PI) * bondGap;
+                
+                bondPositions.push(bx1, y, bz1, bx2, y, bz2);
+            }
+
+            baseMesh.instanceMatrix.needsUpdate = true;
+            baseMesh.instanceColor.needsUpdate = true;
+
+            // 2. Update Hydrogen Bonds
+            bondGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bondPositions, 3));
+            bondLines.computeLineDistances(); // Required for dashed lines
+
+            // 3. Update Backbones
+            // Dispose old geometries
+            if (backboneMesh1) {
+                dnaGroup.remove(backboneMesh1);
+                backboneMesh1.geometry.dispose();
+            }
+            if (backboneMesh2) {
+                dnaGroup.remove(backboneMesh2);
+                backboneMesh2.geometry.dispose();
+            }
+
+            const curve1 = new THREE.CatmullRomCurve3(points1);
+            const curve2 = new THREE.CatmullRomCurve3(points2);
+
+            // TubeGeometry args: path, segments, radius, radiusSegments, closed
+            const tubeGeo1 = new THREE.TubeGeometry(curve1, count * 4, CONFIG.backboneRadius, 8, false);
+            const tubeGeo2 = new THREE.TubeGeometry(curve2, count * 4, CONFIG.backboneRadius, 8, false);
+
+            backboneMesh1 = new THREE.Mesh(tubeGeo1, backboneMaterial);
+            backboneMesh2 = new THREE.Mesh(tubeGeo2, backboneMaterial);
+
+            dnaGroup.add(backboneMesh1);
+            dnaGroup.add(backboneMesh2);
+        }
+
+        // --- Controls & Interaction ---
+
+        const lengthSlider = document.getElementById('length-slider');
+        const twistSlider = document.getElementById('twist-slider');
+        const speedSlider = document.getElementById('speed-slider');
+        const lengthVal = document.getElementById('length-val');
+        const twistVal = document.getElementById('twist-val');
+        const speedVal = document.getElementById('speed-val');
+        const mutateBtn = document.getElementById('mutate-btn');
+        const resetBtn = document.getElementById('reset-btn');
+
+        lengthSlider.addEventListener('input', (e) => {
+            state.length = parseInt(e.target.value);
+            lengthVal.textContent = state.length;
+            updateGeometry();
+        });
+
+        twistSlider.addEventListener('input', (e) => {
+            const deg = parseFloat(e.target.value);
+            state.twist = deg * (Math.PI / 180);
+            twistVal.textContent = deg;
+            updateGeometry();
+        });
+
+        speedSlider.addEventListener('input', (e) => {
+            const val = parseFloat(e.target.value);
+            state.autoSpinSpeed = 0.002 * val;
+            speedVal.textContent = val.toFixed(1) + 'x';
+        });
+
+        function flashMutation(index) {
+            const count = state.length;
+            const totalHeight = (count - 1) * CONFIG.rise;
+            const startY = -totalHeight / 2;
+            const y = startY + DNA * CONFIG.rise;
+            
+            const geo = new THREE.SphereGeometry(CONFIG.radius * 0.8, 16, 16);
+            const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(0, y, 0);
+            dnaGroup.add(mesh);
+            
+            const startTime = Date.now();
+            const duration = 600; // ms
+            
+            const animateFlash = () => {
+                const elapsed = Date.now() - startTime;
+                if (elapsed > duration) {
+                    dnaGroup.remove(mesh);
+                    geo.dispose();
+                    mat.dispose();
+                    return;
+                }
+                const progress = elapsed / duration;
+                mesh.scale.setScalar(1 + progress * 0.5);
+                mat.opacity = 0.6 * (1 - progress);
+                requestAnimationFrame(animateFlash);
+            };
+            animateFlash();
+        }
+
+        mutateBtn.addEventListener('click', () => {
+            // Swap random base pairs
+            const mutationCount = Math.max(1, Math.floor(state.length * 0.1)); // Mutate 10%
+            for (let k = 0; k < mutationCount; k++) {
+                const idx = Math.floor(Math.random() * state.length);
+                state.bases[idx] = getRandomBasePair();
+                flashMutation(idx);
+            }
+            
+            updateGeometry();
+        });
+
+        resetBtn.addEventListener('click', resetCamera);
+
+        // --- Custom Camera Controls (Orbit/Dolly) ---
+        const cameraRotation = {
+            radius: 40,
+            theta: 0,
+            phi: Math.PI / 2,
+            target: new THREE.Vector3(0, 0, 0)
+        };
+        
+        const mouse = { x: 0, y: 0 };
+        const prevMouse = { x: 0, y: 0 };
+
+        renderer.domElement.addEventListener('mousedown', (e) => {
+            state.isDragging = true;
+            prevMouse.x = e.clientX;
+            prevMouse.y = e.clientY;
+            // Accel spin on interact?
+            state.autoSpinSpeed = 0; 
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (state.isDragging) {
+                const deltaX = e.clientX - prevMouse.x;
+                const deltaY = e.clientY - prevMouse.y;
+
+                cameraRotation.theta -= deltaX * 0.01;
+                cameraRotation.phi -= deltaY * 0.01;
+
+                // Clamp phi to avoid flipping
+                cameraRotation.phi = Math.max(0.1, Math.min(Math.PI - 0.1, cameraRotation.phi));
+
+                prevMouse.x = e.clientX;
+                prevMouse.y = e.clientY;
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            state.isDragging = false;
+            // Restore speed from slider
+            const val = parseFloat(speedSlider.value);
+            state.autoSpinSpeed = 0.002 * val; 
+        });
+        
+        // Scroll to Zoom
+        renderer.domElement.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            cameraRotation.radius += e.deltaY * 0.05;
+            cameraRotation.radius = Math.max(5, Math.min(100, cameraRotation.radius));
+        }, { passive: false });
+
+        function updateCamera() {
+            // Spherical to Cartesian
+            const x = cameraRotation.radius * Math.sin(cameraRotation.phi) * Math.cos(cameraRotation.theta);
+            const y = cameraRotation.radius * Math.cos(cameraRotation.phi);
+            const z = cameraRotation.radius * Math.sin(cameraRotation.phi) * Math.sin(cameraRotation.theta);
+
+            camera.position.set(x, y, z);
+            camera.lookAt(cameraRotation.target);
+        }
+
+        // --- Initialization ---
+        initDNA();
+        resetCamera();
+        updateGeometry();
+
+        // --- Animation Loop ---
+        renderer.setAnimationLoop(() => {
+            // Auto spin DNA group
+            if (!state.isDragging) {
+                dnaGroup.rotation.y += state.autoSpinSpeed;
+            }
+            
+            updateCamera();
+            renderer.render(scene, camera);
+        });
+
+        // Handle resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+    </script>
+</body>
+</html>

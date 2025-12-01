@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Home, Globe, Activity, Cpu, Settings, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Home, Globe, Cpu, Settings, ChevronLeft, ChevronRight, MonitorPlay } from 'lucide-react';
 
 interface MenuItem {
   id: string;
@@ -12,7 +12,7 @@ interface MenuItem {
 const menuItems: MenuItem[] = [
   { id: 'home', name: '主控台', path: '/', icon: Home },
   { id: 'jarvis', name: 'JARVIS HUD', path: '/jarvis', icon: Globe },
-  { id: 'analytics', name: '数据分析', path: '/analytics', icon: Activity },
+  { id: 'show', name: '展示', path: '/show', icon: MonitorPlay },
   { id: 'system', name: '系统监控', path: '/system', icon: Cpu },
   { id: 'settings', name: '设置', path: '/settings', icon: Settings },
 ];
@@ -36,7 +36,7 @@ const Sidebar: React.FC = () => {
           {!collapsed && (
             <div className="flex-1">
               <h1 className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500 tracking-tight">
-                UNITE
+                XDF
               </h1>
               <p className="text-xs text-cyan-600 mt-1 font-light">HUD System v2.0</p>
             </div>

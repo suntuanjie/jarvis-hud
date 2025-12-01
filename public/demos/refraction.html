@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optics Lab: The Dark Side of the Moon</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000000;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: #aaa;
+            user-select: none;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui-layer {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            padding: 20px;
+            box-sizing: border-box;
+            background: linear-gradient(to top, rgba(0,0,0,0.9), transparent);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            pointer-events: none; /* Let clicks pass through to canvas where possible */
+        }
+
+        .control-group {
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            background: rgba(20, 20, 20, 0.8);
+            padding: 15px 30px;
+            border-radius: 30px;
+            border: 1px solid #333;
+            backdrop-filter: blur(5px);
+        }
+
+        label {
+            font-size: 14px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: #fff;
+            text-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 200px;
+            background: transparent;
+        }
+
+        input[type=range]:focus {
+            outline: none;
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #444;
+            border-radius: 2px;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #fff;
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -6px;
+            box-shadow: 0 0 10px #fff;
+        }
+
+        #instructions {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            color: #555;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div id="instructions">
+        DRAG SOURCE / DRAG PRISM / ROTATE PRISM
+    </div>
+    <canvas id="canvas"></canvas>
+    <div id="ui-layer">
+        <div class="control-group">
+            <label for="ior-slider">Glass Refractive Index: <span id="ior-value">1.50</span></label>
+            <input type="range" id="ior-slider" min="1.0" max="3.0" step="0.01" value="1.50">
+        </div>
+    </div>
+
+    <script>
+        // --- Configuration ---
+        const CONFIG = {
+            colors: [
+                { wavelength: 700, color: '#FF0000', iorOffset: -0.02 }, // Red
+                { wavelength: 620, color: '#FF7F00', iorOffset: -0.015 }, // Orange
+                { wavelength: 580, color: '#FFFF00', iorOffset: -0.01 }, // Yellow
+                { wavelength: 530, color: '#00FF00', iorOffset: 0.0 },   // Green (Base)
+                { wavelength: 490, color: '#00FFFF', iorOffset: 0.01 },  // Cyan
+                { wavelength: 450, color: '#0000FF', iorOffset: 0.02 },  // Blue
+                { wavelength: 400, color: '#8B00FF', iorOffset: 0.03 }   // Violet
+            ],
+            baseIOR: 1.5,
+            maxBounces: 5,
+            canvasBg: '#000000'
+        };
+
+        // --- Setup Canvas ---
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- Math Helpers ---
+        const Vec2 = {
+            add: (v1, v2) => ({ x: v1.x + v2.x, y: v1.y + v2.y }),
+            sub: (v1, v2) => ({ x: v1.x - v2.x, y: v1.y - v2.y }),
+            mul: (v, s) => ({ x: v.x * s, y: v.y * s }),
+            dot: (v1, v2) => v1.x * v2.x + v1.y * v2.y,
+            cross: (v1, v2) => v1.x * v2.y - v1.y * v2.x,
+            mag: (v) => Math.sqrt(v.x * v.x + v.y * v.y),
+            normalize: (v) => {
+                const m = Math.sqrt(v.x * v.x + v.y * v.y);
+                return m === 0 ? { x: 0, y: 0 } : { x: v.x / m, y: v.y / m };
+            },
+            rotate: (v, angle) => ({
+                x: v.x * Math.cos(angle) - v.y * Math.sin(angle),
+                y: v.x * Math.sin(angle) + v.y * Math.cos(angle)
+            }),
+            dist: (v1, v2) => Math.sqrt((v1.x - v2.x) ** 2 + (v1.y - v2.y) ** 2)
+        };
+
+        // --- Scene Objects ---
+        const source = {
+            pos: { x: 100, y: window.innerHeight / 2 },
+            radius: 10,
+            dragging: false
+        };
+
+        const prism = {
+            center: { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+            radius: 150,
+            angle: -Math.PI / 2, // Pointing up roughly
+            dragging: false,
+            rotating: false,
+            vertices: []
+        };
+
+        function updatePrismVertices() {
+            prism.vertices = [];
+            for (let i = 0; i < 3; i++) {
+                const theta = prism.angle + (i * 2 * Math.PI / 3);
+                prism.vertices.push({
+                    x: prism.center.x + prism.radius * Math.cos(theta),
+                    y: prism.center.y + prism.radius * Math.sin(theta)
+                });
+            }
+        }
+        // Initial update
+        source.pos.y = height / 2;
+        prism.center.x = width / 2;
+        prism.center.y = height / 2;
+        updatePrismVertices();
+
+
+        // --- Physics: Intersection & Refraction ---
+
+        // Ray-Line segment intersection
+        function getIntersection(rayOrigin, rayDir, p1, p2) {
+            const v1 = rayOrigin;
+            const v2 = Vec2.add(rayOrigin, rayDir);
+            const v3 = p1;
+            const v4 = p2;
+
+            const denom = (v1.x - v2.x) * (v3.y - v4.y) - (v1.y - v2.y) * (v3.x - v4.x);
+            if (denom === 0) return null;
+
+            const t = ((v1.x - v3.x) * (v3.y - v4.y) - (v1.y - v3.y) * (v3.x - v4.x)) / denom;
+            const u = -((v1.x - v2.x) * (v1.y - v3.y) - (v1.y - v2.y) * (v1.x - v3.x)) / denom;
+
+            if (t > 0.001 && u >= 0 && u <= 1) { // t > epsilon to prevent self-intersection
+                return {
+                    point: {
+                        x: v1.x + t * (v2.x - v1.x),
+                        y: v1.y + t * (v2.y - v1.y)
+                    },
+                    t: t,
+                    normal: null // To be calculated
+                };
+            }
+            return null;
+        }
+
+        // Snell's Law
+        // n1 * sin(theta1) = n2 * sin(theta2)
+        // Returns new direction vector or null (Total Internal Reflection)
+        function refract(I, N, n1, n2) {
+            const eta = n1 / n2;
+            const dotNI = Vec2.dot(N, I);
+            const k = 1.0 - eta * eta * (1.0 - dotNI * dotNI);
+            if (k < 0.0) return null; // TIR
+            
+            // R = eta * I - (eta * dot(N, I) + sqrt(k)) * N
+            return Vec2.sub(
+                Vec2.mul(I, eta),
+                Vec2.mul(N, eta * dotNI + Math.sqrt(k))
+            );
+        }
+        
+        function reflect(I, N) {
+             // R = I - 2 * dot(N, I) * N
+             const dotNI = Vec2.dot(N, I);
+             return Vec2.sub(I, Vec2.mul(N, 2 * dotNI));
+        }
+
+        // --- Ray Tracing ---
+        function traceRay(startPos, direction, colorObj, depth = 0) {
+            if (depth > CONFIG.maxBounces) return;
+
+            let closestHit = null;
+            let hitEdgeIndex = -1;
+
+            // Check intersection with all prism edges
+            for (let i = 0; i < 3; i++) {
+                const p1 = prism.vertices[i];
+                const p2 = prism.vertices[(i + 1) % 3];
+                
+                const hit = getIntersection(startPos, direction, p1, p2);
+                
+                if (hit) {
+                    if (!closestHit || hit.t < closestHit.t) {
+                        closestHit = hit;
+                        hitEdgeIndex = i;
+                        
+                        // Calculate Normal
+                        const dx = p2.x - p1.x;
+                        const dy = p2.y - p1.y;
+                        // Normal is perpendicular to edge. 
+                        // We need to determine if it points in or out.
+                        // A simple 2D normal is (-dy, dx).
+                        let normal = Vec2.normalize({ x: -dy, y: dx });
+                        
+                        // Ensure normal points against the ray direction (roughly)
+                        // or we define "outside" vs "inside".
+                        // Convention: geometric normal. We'll handle entering/exiting logic.
+                        closestHit.normal = normal;
+                        closestHit.edgeVec = {x: dx, y: dy};
+                    }
+                }
+            }
+
+            // If no hit, draw to infinity (screen edge)
+            if (!closestHit) {
+                // Draw a long line
+                const end = Vec2.add(startPos, Vec2.mul(direction, 2000));
+                drawSegment(startPos, end, colorObj.color, 2, false);
+                return;
+            }
+
+            // Draw segment to hit point
+            drawSegment(startPos, closestHit.point, colorObj.color, 2, depth > 0);
+
+            // Physics at intersection
+            // Determine if entering or exiting
+            // Dot product of Ray and Normal. 
+            // If dot < 0, ray is entering (opposing normal). 
+            // If dot > 0, ray is exiting (same side as normal).
+            
+            // Correct Normal orientation
+            let N = closestHit.normal;
+            let entering = Vec2.dot(direction, N) < 0;
+            
+            // If exiting, normal should point out, which it does by default construction usually?
+            // Wait, (-dy, dx) is just one side.
+            // Let's check geometric center.
+            // Vector from center to edge midpoint should be same direction as Normal.
+            const edgeMid = Vec2.mul(Vec2.add(prism.vertices[hitEdgeIndex], prism.vertices[(hitEdgeIndex+1)%3]), 0.5);
+            const centerToEdge = Vec2.sub(edgeMid, prism.center);
+            if (Vec2.dot(centerToEdge, N) < 0) {
+                N = Vec2.mul(N, -1); // Flip normal to point OUTWARD
+            }
+
+            // Now, if entering: Ray is against Normal. dot(D, N) < 0.
+            // If exiting: Ray is with Normal. dot(D, N) > 0.
+            
+            // Re-evaluate entering based on corrected normal
+            entering = Vec2.dot(direction, N) < 0;
+
+            // Indices
+            let n1 = 1.0; // Air
+            let n2 = CONFIG.baseIOR + colorObj.iorOffset; // Glass
+            
+            if (!entering) {
+                // Exiting: Glass to Air
+                [n1, n2] = [n2, n1];
+                N = Vec2.mul(N, -1); // Normal needs to point into the material the ray is coming FROM for standard formula?
+                // Actually, standard formula expects Normal pointing towards the incoming side (opposing incident ray).
+                // So if we are inside going out, Incident is inside. Normal should point IN (towards inside).
+                // Our geometric normal N points OUT.
+                // So if Exiting, we want N to point IN. So invert N.
+            } 
+            // If entering, Incident is outside. Normal points OUT. So they oppose. Correct.
+
+            const refractedDir = refract(direction, N, n1, n2);
+
+            if (refractedDir) {
+                traceRay(closestHit.point, refractedDir, colorObj, depth + 1);
+            } else {
+                // Total Internal Reflection
+                const reflectedDir = reflect(direction, N);
+                traceRay(closestHit.point, reflectedDir, colorObj, depth + 1);
+            }
+        }
+
+        function drawSegment(p1, p2, color, width, isInternal) {
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            
+            // Glow effect
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = color;
+            
+            // Opacity accumulation for 'lighter' mode
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.6; // slightly transparent to allow blending
+            
+            ctx.stroke();
+            
+            // Reset
+            ctx.globalAlpha = 1.0;
+            ctx.shadowBlur = 0;
+            ctx.globalCompositeOperation = 'source-over';
+        }
+
+
+        // --- Rendering ---
+        function draw() {
+            // Clear
+            ctx.fillStyle = CONFIG.canvasBg;
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Source
+            ctx.beginPath();
+            ctx.arc(source.pos.x, source.pos.y, source.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = '#FFFFFF';
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // Draw Prism
+            ctx.beginPath();
+            ctx.moveTo(prism.vertices[0].x, prism.vertices[0].y);
+            ctx.lineTo(prism.vertices[1].x, prism.vertices[1].y);
+            ctx.lineTo(prism.vertices[2].x, prism.vertices[2].y);
+            ctx.closePath();
+            
+            // Glassy look
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.lineWidth = 2;
+            ctx.fillStyle = 'rgba(30, 30, 30, 0.3)';
+            ctx.fill();
+            ctx.stroke();
+
+            // Highlight vertices for rotation hint
+            prism.vertices.forEach(v => {
+                ctx.beginPath();
+                ctx.arc(v.x, v.y, 3, 0, Math.PI*2);
+                ctx.fillStyle = '#555';
+                ctx.fill();
+            });
+
+            // Main Ray Emission
+            // Target the center of the prism initially or just horizontally? 
+            // Let's aim from source to prism center
+            let dir = Vec2.sub(prism.center, source.pos);
+            dir = Vec2.normalize(dir);
+
+            // Multi-spectral Trace
+            CONFIG.colors.forEach(color => {
+                traceRay(source.pos, dir, color);
+            });
+        }
+
+        function animate() {
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+
+        // --- Interaction Handlers ---
+        let interactionState = {
+            target: null, // 'source', 'prism', 'prism-rotate'
+            offset: { x: 0, y: 0 },
+            startAngle: 0,
+            startPrismAngle: 0
+        };
+
+        function getMousePos(e) {
+            return { x: e.clientX, y: e.clientY };
+        }
+
+        window.addEventListener('mousedown', e => {
+            const m = getMousePos(e);
+            
+            // Check Source
+            if (Vec2.dist(m, source.pos) < source.radius + 10) {
+                interactionState.target = 'source';
+                interactionState.offset = Vec2.sub(source.pos, m);
+                return;
+            }
+
+            // Check Prism Center (Move)
+            // Simple check: distance to center < radius * 0.5
+            if (Vec2.dist(m, prism.center) < prism.radius * 0.5) {
+                interactionState.target = 'prism';
+                interactionState.offset = Vec2.sub(prism.center, m);
+                return;
+            }
+
+            // Check Prism Edge/Outer (Rotate)
+            // If inside bounding circle but outside inner move circle
+            if (Vec2.dist(m, prism.center) < prism.radius + 10) {
+                interactionState.target = 'prism-rotate';
+                interactionState.startAngle = Math.atan2(m.y - prism.center.y, m.x - prism.center.x);
+                interactionState.startPrismAngle = prism.angle;
+                return;
+            }
+        });
+
+        window.addEventListener('mousemove', e => {
+            if (!interactionState.target) return;
+            const m = getMousePos(e);
+
+            if (interactionState.target === 'source') {
+                source.pos = Vec2.add(m, interactionState.offset);
+            } else if (interactionState.target === 'prism') {
+                prism.center = Vec2.add(m, interactionState.offset);
+                updatePrismVertices();
+            } else if (interactionState.target === 'prism-rotate') {
+                const currentAngle = Math.atan2(m.y - prism.center.y, m.x - prism.center.x);
+                const delta = currentAngle - interactionState.startAngle;
+                prism.angle = interactionState.startPrismAngle + delta;
+                updatePrismVertices();
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            interactionState.target = null;
+        });
+
+        // UI Controls
+        const slider = document.getElementById('ior-slider');
+        const valDisplay = document.getElementById('ior-value');
+        slider.addEventListener('input', (e) => {
+            CONFIG.baseIOR = parseFloat(e.target.value);
+            valDisplay.textContent = CONFIG.baseIOR.toFixed(2);
+        });
+
+        // Start
+        animate();
+
+    </script>
+</body>
+</html>
+
