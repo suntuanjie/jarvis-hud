@@ -6,9 +6,9 @@ import { FilesetResolver, HandLandmarker, HandLandmarkerResult } from '@mediapip
 import { Scan, Activity, Globe, Cpu, Wifi, Battery, LocateFixed } from 'lucide-react';
 
 // --- Constants & Config ---
-const MP_MODEL_ASSET_PATH = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-const MP_WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm';
-const EARTH_TEXTURE_URL = 'https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/earth_atmos_2048.jpg';
+const MP_MODEL_ASSET_PATH = 'public/hand_landmarker/hand_landmarker.task';
+const MP_WASM_PATH = '/public/wasm';
+const EARTH_TEXTURE_URL = '/public/picture/earth_atmos_2048.jpg';
 
 const CONTINENTS = [
   { name: '北美洲 (North America)', range: [-2.5, -1.5] },
