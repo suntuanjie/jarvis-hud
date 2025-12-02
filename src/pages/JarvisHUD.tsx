@@ -8,6 +8,7 @@ import { Scan, Activity, Globe, Cpu, Wifi, Battery, LocateFixed } from 'lucide-r
 // --- Constants & Config ---
 const MP_MODEL_ASSET_PATH = 'public/hand_landmarker/hand_landmarker.task';
 const MP_WASM_PATH = '/public/wasm';
+//https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm
 const EARTH_TEXTURE_URL = '/public/picture/earth_atmos_2048.jpg';
 
 const CONTINENTS = [
